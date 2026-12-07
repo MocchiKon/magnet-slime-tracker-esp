@@ -23,6 +23,8 @@
 
 #include "sensors/bno080sensor.h"
 
+#include <cstring>
+
 #include "GlobalVars.h"
 #include "utils.h"
 
@@ -59,6 +61,14 @@ void BNO080Sensor::motionSetup() {
 	this->imu.enableLinearAccelerometer(10);
 
 	toggles = configuration.getSensorToggles(sensorId);
+
+	if constexpr (RAW_MAGNETOMETER_STREAM) {
+		// The server fuses the raw magnetometer samples: always use the Game
+		// Rotation Vector (no magnetometer) and report the magnetometer as off. Only
+		// this copy changes: the stored setting is kept for a build without raw
+		// streaming, and isFlagSupported() refuses any change to it.
+		toggles.setToggle(SensorToggles::MagEnabled, false);
+	}
 
 	if (!toggles.getToggle(SensorToggles::MagEnabled)) {
 		if ((sensorType == SensorTypeID::BNO085 || sensorType == SensorTypeID::BNO086)
@@ -129,6 +139,17 @@ void BNO080Sensor::motionSetup() {
 	// enableRawGyro only for reading the Temperature every 1 second (0.5°C steps)
 	imu.enableRawGyro(1000);
 
+	if constexpr (RAW_MAGNETOMETER_STREAM) {
+		// Raw magnetometer (ADC counts, magnetometer axes, not affected by the
+		// chip's own magnetometer calibration), streamed by readRawMagnetometer().
+		// A raw report needs the basic report of the same sensor enabled too (BNO080
+		// library note, SparkFun's raw readings example), so that the chip runs the
+		// magnetometer: its Magnetic Field reports are read but not used.
+		imu.enableMagnetometer(MagReportIntervalMillis);
+		imu.enableRawMagnetometer(MagReportIntervalMillis);
+		m_newMagSample = false;
+	}
+
 	lastReset = 0;
 	lastData = millis();
 	working = true;
@@ -188,6 +209,12 @@ void BNO080Sensor::motionLoop() {
 		if (imu.hasNewRawGyro()) {
 			lastReadTemperature = imu.getGyroTemp();
 			imu.resetNewRawGyro();
+		}
+
+		if constexpr (RAW_MAGNETOMETER_STREAM) {
+			if (imu.hasNewRawMag()) {
+				readRawMagnetometer();
+			}
 		}
 
 		if (!toggles.getToggle(SensorToggles::MagEnabled)) {
@@ -357,12 +384,41 @@ void BNO080Sensor::sendData() {
 #endif
 	}
 
+	if (m_newMagSample) {
+		m_newMagSample = false;
+		networkConnection.sendRawMagnetometer(sensorId, m_lastMagSample);
+	}
+
 	sendTempIfNeeded();
 
 	if (tap != 0) {
 		networkConnection.sendSensorTap(sensorId, tap);
 		tap = 0;
 	}
+}
+
+bool BNO080Sensor::hasNewDataToSend() {
+	return Sensor::hasNewDataToSend() || m_newMagSample;
+}
+
+void BNO080Sensor::readRawMagnetometer() {
+	int16_t sample[3];
+	uint32_t sensorTimestamp;
+	imu.getRawMag(sample[0], sample[1], sample[2], sensorTimestamp);
+
+	// The chip reports every MagReportIntervalMillis (50 Hz). At rest (stability
+	// classifier: 1 = on table, 2 = stationary) only every 5th or so is sent:
+	// the server still uses samples at rest, but needs fewer.
+	uint8_t stability = imu.getStabilityClassifier();
+	bool atRest = stability == 1 || stability == 2;
+	uint32_t now = micros();
+	if (atRest && now - m_lastMagSampleMicros < MagRestIntervalMicros) {
+		return;
+	}
+	m_lastMagSampleMicros = now;
+
+	std::memcpy(m_lastMagSample, sample, sizeof(sample));
+	m_newMagSample = true;
 }
 
 void BNO080Sensor::sendTempIfNeeded() {
@@ -383,5 +439,7 @@ void BNO080Sensor::startCalibration(int calibrationType) {
 }
 
 bool BNO080Sensor::isFlagSupported(SensorToggles toggle) const {
-	return toggle == SensorToggles::MagEnabled;
+	// With raw magnetometer streaming the on-chip magnetometer fusion is never used:
+	// report it as unsupported, so that no server tries to switch it on
+	return !RAW_MAGNETOMETER_STREAM && toggle == SensorToggles::MagEnabled;
 }

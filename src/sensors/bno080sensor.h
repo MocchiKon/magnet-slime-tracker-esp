@@ -63,6 +63,7 @@ public:
 	void startCalibration(int calibrationType) override final;
 	SensorStatus getSensorState() override final;
 	bool isFlagSupported(SensorToggles toggle) const final;
+	bool hasNewDataToSend() final;
 	void sendTempIfNeeded();
 
 	static SensorTypeID checkPresent(
@@ -109,6 +110,15 @@ private:
 	float lastReadTemperature = 0;
 	uint32_t lastTempPollTime = micros();
 	uint32_t m_lastTemperaturePacketSent = 0;
+
+	// Raw magnetometer streaming (RAW_MAGNETOMETER_STREAM)
+	static constexpr uint16_t MagReportIntervalMillis = 20;  // 50 Hz
+	// 10 Hz at rest, with margin for the jitter of the 20 ms reports
+	static constexpr uint32_t MagRestIntervalMicros = 90000;
+	int16_t m_lastMagSample[3]{};
+	bool m_newMagSample = false;
+	uint32_t m_lastMagSampleMicros = 0;
+	void readRawMagnetometer();
 };
 
 class BNO085Sensor : public BNO080Sensor {
