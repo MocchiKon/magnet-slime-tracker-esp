@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - raw-magnetometer
     tags:
       - "*"
   pull_request:
