@@ -94,8 +94,8 @@ so the same build works for whichever supported IMU the board carries.
 
 ## Server
 
-This firmware is meant for the **magnet-slime fork of SlimeVR-Server** (branch `magnet-slime`;
-GitHub URL: `TODO: fill in once the server fork is published`). Its `docs/fork/MAGNETOMETER.md`
+This firmware is meant for the **magnet-slime fork of SlimeVR-Server**
+(<https://github.com/MocchiKon/magnet-slime>, branch `magnet-slime`). Its `docs/fork/MAGNETOMETER.md`
 explains the server-side fusion; in short: turn on "Use magnetometer on all IMU trackers that
 support it" (on by default in that fork), turn each tracker slowly in every direction once to
 calibrate, and do your usual full reset.
@@ -110,8 +110,33 @@ With the **official SlimeVR server**:
   has no effect. Use `-DRAW_MAGNETOMETER_STREAM=false` for such trackers if you stay with the
   official server.
 
-The firmware still names upstream as its update source, so the SlimeVR GUI may offer the official
-firmware as an update; installing it removes raw streaming (WiFi and calibration stay).
+magnet-slime's GUI offers this fork's releases (below) as firmware updates. The official SlimeVR
+GUI offers the official firmware; installing it removes raw streaming (WiFi and calibration stay).
+
+## Releases and versions
+
+Releases are tagged `v<upstream firmware version>-mag.<n>`: the upstream release the branch is
+based on and the fork's release number on it, e.g. `v0.7.4-mag.1` (`main` at `9fae27a` is three
+commits after upstream's v0.7.4). The firmware reports the tag without its `v`, e.g.
+`0.7.4-mag.1` (`scripts/get_git_commit.py` takes it from the tag on the built commit), so the
+server shows which release a tracker runs. When the branch moves to a newer upstream release, the
+number starts again at 1 (`v0.7.5-mag.1`).
+
+Pushing such a tag to <https://github.com/MocchiKon/magnet-slime-tracker-esp> makes GitHub Actions
+(`.github/workflows/actions.yml`, job `release`) build every environment and publish a normal
+(not draft, not pre-release) release with upstream's asset names:
+`BOARD_SLIMEVR-firmware.bin` and `BOARD_SLIMEVR_V1_2-firmware.bin`, which magnet-slime's firmware
+update downloads, `<env>-firmware.bin` for every other environment, and `SHA256SUMS.txt`. The
+job first checks that the two SlimeVR images report the tag's version. There is no `deploy.json`
+(upstream's staged rollout): magnet-slime offers a release without one to every tracker at once.
+
+```
+# on the commit to release, with the branch pushed
+git tag -a v0.7.4-mag.1 -m "magnet-slime tracker firmware v0.7.4-mag.1"
+git push origin v0.7.4-mag.1
+```
+
+Other tags still get upstream's draft release of the two SlimeVR images.
 
 ## Building
 
