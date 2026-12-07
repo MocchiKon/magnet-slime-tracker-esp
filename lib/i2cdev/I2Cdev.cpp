@@ -217,7 +217,9 @@ int8_t I2Cdev::readBytes(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint8
         Serial.print("...");
     #endif
 
-    int8_t count = 0;
+    // int, not int8_t: with an 8-bit counter, reads longer than 127 bytes (or
+    // words) wrapped to data[-128] and overwrote memory before the buffer
+    int count = 0;
     uint32_t t1 = millis();
 
     #if (I2CDEV_IMPLEMENTATION == I2CDEV_ARDUINO_WIRE || I2CDEV_IMPLEMENTATION == I2CDEV_BUILTIN_SBWIRE || I2CDEV_IMPLEMENTATION == I2CDEV_TEENSY_3X_WIRE)
@@ -312,7 +314,9 @@ int8_t I2Cdev::readBytes(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint8
         Serial.println(" read).");
     #endif
 
-    return count;
+    // The return type is still int8_t: report long reads as 127, not as a
+    // negative number that callers would take for an error
+    return count > 127 ? 127 : count;
 }
 
 /** Read multiple words from a 16-bit device register.
@@ -334,7 +338,9 @@ int8_t I2Cdev::readWords(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint1
         Serial.print("...");
     #endif
 
-    int8_t count = 0;
+    // int, not int8_t: with an 8-bit counter, reads longer than 127 bytes (or
+    // words) wrapped to data[-128] and overwrote memory before the buffer
+    int count = 0;
     uint32_t t1 = millis();
 
 #if I2CDEV_IMPLEMENTATION == I2CDEV_ARDUINO_WIRE || I2CDEV_IMPLEMENTATION == I2CDEV_BUILTIN_SBWIRE || I2CDEV_IMPLEMENTATION == I2CDEV_TEENSY_3X_WIRE
@@ -459,7 +465,9 @@ int8_t I2Cdev::readWords(uint8_t devAddr, uint8_t regAddr, uint8_t length, uint1
         Serial.println(" read).");
     #endif
     
-    return count;
+    // The return type is still int8_t: report long reads as 127, not as a
+    // negative number that callers would take for an error
+    return count > 127 ? 127 : count;
 }
 
 /** write a single bit in an 8-bit device register.
