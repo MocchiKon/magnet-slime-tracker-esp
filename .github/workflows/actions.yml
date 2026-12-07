@@ -76,9 +76,13 @@ jobs:
             ./build/BOARD_SLIMEVR_V1_2-firmware.bin
 
   # Firmware releases of the raw magnetometer fork: a tag v<upstream firmware version>-mag.<n>
-  # (e.g. v0.7.4-mag.1) is published as a normal release with upstream's asset names
-  # (<env>-firmware.bin), which the magnet-slime server's firmware update looks for. The firmware
-  # reports the tag without its v (scripts/get_git_commit.py), e.g. 0.7.4-mag.1.
+  # (e.g. v0.7.4-mag.1) is published with upstream's asset names (<env>-firmware.bin), which the
+  # magnet-slime server's firmware update looks for. The firmware reports the tag without its v
+  # (scripts/get_git_commit.py), e.g. 0.7.4-mag.1.
+  # Published as a pre-release, which the server does not offer as an update, until the firmware
+  # is tested on hardware. Then set the repository variable FIRMWARE_FULL_RELEASE to true
+  # (Settings, Secrets and variables, Actions, Variables) for full releases, and turn an existing
+  # pre-release into one with: gh release edit <tag> --prerelease=false --latest
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-mag.')
     needs: build
@@ -109,14 +113,16 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          FULL_RELEASE: ${{ vars.FIRMWARE_FULL_RELEASE == 'true' }}
         run: |
           set -eu
           cat > notes.md <<EOF
           Raw magnetometer firmware for SlimeVR WiFi trackers (ICM-45686 with an auxiliary magnetometer, BNO08x experimental), for the [magnet-slime server](https://github.com/MocchiKon/magnet-slime). An unofficial fork of SlimeVR-Tracker-ESP, not affiliated with or endorsed by SlimeVR B.V.
 
-          The firmware reports version ${GITHUB_REF_NAME#v}. \`BOARD_SLIMEVR-firmware.bin\` and \`BOARD_SLIMEVR_V1_2-firmware.bin\` are what the magnet-slime server offers as firmware updates; \`<env>-firmware.bin\` are the images of the other PlatformIO environments. To flash with a backup first, see the README (\`scripts/flash-raw-mag.ps1\`).
+          The firmware reports version ${GITHUB_REF_NAME#v}.$( [ "$FULL_RELEASE" = true ] || echo ' Pre-release: not tested on hardware yet, so the magnet-slime server does not offer it as an update; flash it yourself to try it.') \`BOARD_SLIMEVR-firmware.bin\` and \`BOARD_SLIMEVR_V1_2-firmware.bin\` are what the magnet-slime server offers as firmware updates; \`<env>-firmware.bin\` are the images of the other PlatformIO environments. To flash with a backup first, see the README (\`scripts/flash-raw-mag.ps1\`).
           EOF
+          if [ "$FULL_RELEASE" = true ]; then kind=--latest; else kind='--prerelease --latest=false'; fi
           gh release create "$GITHUB_REF_NAME" build/*.bin build/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" \
             --title "magnet-slime tracker firmware $GITHUB_REF_NAME" \
-            --notes-file notes.md --generate-notes --verify-tag --latest
+            --notes-file notes.md --generate-notes --verify-tag $kind

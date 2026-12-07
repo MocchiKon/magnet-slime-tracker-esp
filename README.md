@@ -123,12 +123,18 @@ server shows which release a tracker runs. When the branch moves to a newer upst
 number starts again at 1 (`v0.7.5-mag.1`).
 
 Pushing such a tag to <https://github.com/MocchiKon/magnet-slime-tracker-esp> makes GitHub Actions
-(`.github/workflows/actions.yml`, job `release`) build every environment and publish a normal
-(not draft, not pre-release) release with upstream's asset names:
-`BOARD_SLIMEVR-firmware.bin` and `BOARD_SLIMEVR_V1_2-firmware.bin`, which magnet-slime's firmware
-update downloads, `<env>-firmware.bin` for every other environment, and `SHA256SUMS.txt`. The
-job first checks that the two SlimeVR images report the tag's version. There is no `deploy.json`
-(upstream's staged rollout): magnet-slime offers a release without one to every tracker at once.
+(`.github/workflows/actions.yml`, job `release`) build every environment and publish a release with
+upstream's asset names: `BOARD_SLIMEVR-firmware.bin` and `BOARD_SLIMEVR_V1_2-firmware.bin`, which
+magnet-slime's firmware update downloads, `<env>-firmware.bin` for every other environment, and
+`SHA256SUMS.txt`. The job first checks that the two SlimeVR images report the tag's version.
+
+Until the firmware has been tested on hardware, releases are published as **pre-releases**:
+magnet-slime's firmware update skips pre-releases, so no tracker is offered untested firmware, and
+the images can still be downloaded and flashed by hand. Once tested, set the repository variable
+`FIRMWARE_FULL_RELEASE` to `true` (Settings, Secrets and variables, Actions, Variables) so new tags
+become full releases, and turn a tested pre-release into one with
+`gh release edit v0.7.4-mag.1 --prerelease=false --latest`. There is no `deploy.json` (upstream's
+staged rollout): magnet-slime offers a full release without one to every tracker at once.
 
 ```
 # on the commit to release, with the branch pushed
