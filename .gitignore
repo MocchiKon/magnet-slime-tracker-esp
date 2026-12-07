@@ -8,3 +8,5 @@ compile_commands.json
 node_modules/
 dist/
 .nix-platformio
+scripts/.flash-venv/
+__pycache__/
