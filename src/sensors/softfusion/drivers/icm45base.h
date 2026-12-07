@@ -366,14 +366,20 @@ struct ICM45Base {
 		writeBankRegister<typename BaseRegs::I2CMDevProfile1>(deviceId);
 	}
 
-	uint8_t readAux(uint8_t address) {
-		writeBankRegister<typename BaseRegs::I2CMDevProfile0>(address);
+	// I2CM_COMMAND_0 layout (TDK inv_imu_regmap): [7] end flag, [6] channel,
+	// [5:4] R/W (00 = write, 01 = read with register), [3:0] burst length
+	static constexpr uint8_t I2CMWrite = 0b00 << 4;
+	static constexpr uint8_t I2CMReadWithRegister = 0b01 << 4;
+	static constexpr uint32_t I2CMTimeoutMicros = 2000;
 
+	// Starts the I2C master transaction set up in the I2CM registers and waits for
+	// it to finish. Returns the last I2CM_STATUS read: I2CMStatus::Done on success,
+	// error bits on a bus error, Busy still set on a timeout.
+	uint8_t runAuxTransaction(uint8_t command) {
 		writeBankRegister<typename BaseRegs::I2CMCommand0>(
 			(0b1 << 7)  // Last transaction
 			| (0b0 << 6)  // Channel 0
-			| (0b01 << 4)  // Read with register
-			| (0b0001 << 0)  // Read 1 byte
+			| command
 		);
 		writeBankRegister<typename BaseRegs::I2CMControl>(
 			(0b0 << 6)  // No restarts
@@ -381,48 +387,55 @@ struct ICM45Base {
 			| (0b1 << 0)  // Start transaction
 		);
 
+		uint32_t start = micros();
 		uint8_t lastStatus;
 		while ((lastStatus = readBankRegister<typename BaseRegs::I2CMStatus>())
-			   & BaseRegs::I2CMStatus::Busy)
-			;
+			   & BaseRegs::I2CMStatus::Busy) {
+			if (micros() - start > I2CMTimeoutMicros) {
+				break;
+			}
+		}
 
-		if (lastStatus != BaseRegs::I2CMStatus::Done) {
+		return lastStatus;
+	}
+
+	// Reads `length` (at most 15) consecutive registers of the aux device, starting
+	// at `address`. Returns the I2CM status, see runAuxTransaction().
+	uint8_t readAuxBurst(uint8_t address, uint8_t* out, uint8_t length) {
+		writeBankRegister<typename BaseRegs::I2CMDevProfile0>(address);
+		uint8_t status = runAuxTransaction(I2CMReadWithRegister | (length & 0x0f));
+		if (status == BaseRegs::I2CMStatus::Done) {
+			readBankRegister<typename BaseRegs::I2CMRdData0>(out, length);
+		}
+		return status;
+	}
+
+	uint8_t readAux(uint8_t address) {
+		uint8_t value = 0;
+		uint8_t status = readAuxBurst(address, &value, sizeof(value));
+		if (status != BaseRegs::I2CMStatus::Done) {
 			m_Logger.error(
 				"Aux read from address 0x%02x returned status 0x%02x",
 				address,
-				lastStatus
+				status
 			);
 		}
-
-		return readBankRegister<typename BaseRegs::I2CMRdData0>();
+		return value;
 	}
 
 	void writeAux(uint8_t address, uint8_t value) {
-		writeBankRegister<typename BaseRegs::I2CMDevProfile0>(address);
-		writeBankRegister<typename BaseRegs::I2CMWrData0>(value);
-		writeBankRegister<typename BaseRegs::I2CMCommand0>(
-			(0b1 << 7)  // Last transaction
-			| (0b0 << 6)  // Channel 0
-			| (0b01 << 4)  // Read with register
-			| (0b0001 << 0)  // Read 1 byte
-		);
-		writeBankRegister<typename BaseRegs::I2CMControl>(
-			(0b0 << 6)  // No restarts
-			| (0b0 << 3)  // Fast mode
-			| (0b1 << 0)  // Start transaction
-		);
-
-		uint8_t lastStatus;
-		while ((lastStatus = readBankRegister<typename BaseRegs::I2CMStatus>())
-			   & BaseRegs::I2CMStatus::Busy)
-			;
-
-		if (lastStatus != BaseRegs::I2CMStatus::Done) {
+		// A write sends the I2CM_WR_DATA bytes as they are: the register address,
+		// then the value (as TDK's inv_imu_i2cm driver does). The read profile
+		// (I2CM_DEV_PROFILE0) is not used.
+		uint8_t payload[] = {address, value};
+		writeBankRegister<typename BaseRegs::I2CMWrData0>(payload, sizeof(payload));
+		uint8_t status = runAuxTransaction(I2CMWrite | sizeof(payload));
+		if (status != BaseRegs::I2CMStatus::Done) {
 			m_Logger.error(
 				"Aux write to address 0x%02x with value 0x%02x returned status 0x%02x",
 				address,
 				value,
-				lastStatus
+				status
 			);
 		}
 	}
