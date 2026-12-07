@@ -440,12 +440,36 @@ struct ICM45Base {
 		}
 	}
 
+	uint8_t auxPollReg = 0;
+	bool auxPolling = false;
+
 	void startAuxPolling(uint8_t dataReg, MagDataWidth dataWidth) {
-		// TODO:
+		// Read by pollAux() when the sensor asks for a sample. Only magnetometers
+		// with three little-endian int16 axes are supported (all of magdriver's).
+		if (dataWidth != MagDataWidth::SixByte) {
+			m_Logger.error("Aux polling supports 6 byte magnetometers only");
+			return;
+		}
+		auxPollReg = dataReg;
+		auxPolling = true;
 	}
 
-	void stopAuxPolling() {
-		// TODO:
+	void stopAuxPolling() { auxPolling = false; }
+
+	// Reads one magnetometer sample through the I2C master: raw counts in the
+	// magnetometer's axes. Returns false if polling is off or the read failed.
+	bool pollAux(int16_t out[3]) {
+		if (!auxPolling) {
+			return false;
+		}
+		uint8_t raw[6];
+		if (readAuxBurst(auxPollReg, raw, sizeof(raw)) != BaseRegs::I2CMStatus::Done) {
+			return false;
+		}
+		for (int i = 0; i < 3; i++) {
+			out[i] = static_cast<int16_t>(raw[2 * i] | (raw[2 * i + 1] << 8));
+		}
+		return true;
 	}
 };
 

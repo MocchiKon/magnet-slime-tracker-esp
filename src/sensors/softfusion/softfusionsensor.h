@@ -87,6 +87,67 @@ class SoftFusionSensor : public Sensor {
 	void sendData() final {
 		Sensor::sendData();
 		sendTempIfNeeded();
+		sendMagIfNeeded();
+	}
+
+	// Raw magnetometer streaming (RAW_MAGNETOMETER_STREAM): the samples go to the
+	// server, which calibrates and fuses them; the fusion here stays 6-axis.
+	// 50 Hz while moving, 10 Hz at rest (VQF rest detection, which drops at the
+	// first motion): the server still uses samples at rest, but needs fewer.
+	static constexpr uint32_t MagPollIntervalMicros = 20000;
+	static constexpr uint32_t MagRestPollIntervalMicros = 100000;
+	uint32_t m_lastMagPollTime = 0;
+	int16_t m_lastMagSample[3]{};
+	bool m_hasMagSample = false;
+	bool m_newMagSample = false;
+	uint32_t m_magPollFailures = 0;
+
+	bool hasNewDataToSend() final {
+		return Sensor::hasNewDataToSend() || m_newMagSample;
+	}
+
+	void pollMagIfNeeded() {
+		if constexpr (RAW_MAGNETOMETER_STREAM && Consts::SupportsMags) {
+			if (!magDriver.getAttachedMagName()) {
+				return;
+			}
+			uint32_t now = micros();
+			uint32_t interval = m_fusion.getRestDetected() ? MagRestPollIntervalMicros
+														   : MagPollIntervalMicros;
+			if (now - m_lastMagPollTime < interval) {
+				return;
+			}
+			m_lastMagPollTime = now;
+
+			int16_t sample[3];
+			if (!m_sensor.pollAux(sample)) {
+				if (++m_magPollFailures % 250 == 1) {
+					m_Logger.warn(
+						"Magnetometer read failed (%u failures)",
+						static_cast<unsigned>(m_magPollFailures)
+					);
+				}
+				return;
+			}
+			// A magnetometer slower than the poll rate (IST8306 runs at 10 Hz)
+			// returns its last measurement again: send each measurement once, as
+			// the server pairs it with the latest rotation
+			if (m_hasMagSample
+				&& std::memcmp(sample, m_lastMagSample, sizeof(sample)) == 0) {
+				return;
+			}
+			std::memcpy(m_lastMagSample, sample, sizeof(sample));
+			m_hasMagSample = true;
+			m_newMagSample = true;
+		}
+	}
+
+	void sendMagIfNeeded() {
+		if (!m_newMagSample) {
+			return;
+		}
+		m_newMagSample = false;
+		networkConnection.sendRawMagnetometer(sensorId, m_lastMagSample);
 	}
 
 	void sendTempIfNeeded() {
@@ -201,6 +262,10 @@ public:
 
 	void motionLoop() final {
 		calibrator.tick();
+
+		// Before the early return below, so that it also runs when the fusion has
+		// no new sample
+		pollMagIfNeeded();
 
 		// read fifo updating fusion
 		uint32_t now = micros();
@@ -336,7 +401,14 @@ public:
 				SoftFusion::MagInterface{
 					.readByte
 					= [&](uint8_t address) { return m_sensor.readAux(address); },
-					.writeByte = [&](uint8_t address, uint8_t value) {},
+					.writeByte =
+						[&](uint8_t address, uint8_t value) {
+							// Without raw streaming nothing reads the magnetometer:
+							// leave it unconfigured, as upstream does
+							if constexpr (RAW_MAGNETOMETER_STREAM) {
+								m_sensor.writeAux(address, value);
+							}
+						},
 					.setDeviceId
 					= [&](uint8_t deviceId) { m_sensor.setAuxId(deviceId); },
 					.startPolling
@@ -347,20 +419,25 @@ public:
 				Consts::Supports9ByteMag
 			);
 
-			if (toggles.getToggle(SensorToggles::MagEnabled)) {
+			if constexpr (RAW_MAGNETOMETER_STREAM) {
+				// Always streamed when present, see pollMagIfNeeded()
+				magDriver.startPolling();
+			} else if (toggles.getToggle(SensorToggles::MagEnabled)) {
 				magDriver.startPolling();
 			}
 		}
 
-		toggles.onToggleChange([&](SensorToggles toggle, bool value) {
-			if (toggle == SensorToggles::MagEnabled) {
-				if (value) {
-					magDriver.startPolling();
-				} else {
-					magDriver.stopPolling();
+		if constexpr (!RAW_MAGNETOMETER_STREAM) {
+			toggles.onToggleChange([&](SensorToggles toggle, bool value) {
+				if (toggle == SensorToggles::MagEnabled) {
+					if (value) {
+						magDriver.startPolling();
+					} else {
+						magDriver.stopPolling();
+					}
 				}
-			}
-		});
+			});
+		}
 	}
 
 	void startCalibration(int calibrationType) final {

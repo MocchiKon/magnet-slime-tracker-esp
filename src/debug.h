@@ -31,6 +31,16 @@
 	true  // Set to false to disable stabilization for BNO085+ IMUs
 #define USE_6_AXIS \
 	true  // uses 9 DoF (with mag) if false (only for ICM-20948 and BNO0xx currently)
+// Stream raw magnetometer samples to the server in packet 210 (an extension of the
+// SlimeVR protocol) so that a server with magnetometer fusion (the magnet-slime fork
+// of SlimeVR-Server) can calibrate and fuse them. The tracker's own fusion stays
+// 6-axis. ICM-45686/ICM-45605 with a magnetometer on their aux bus: the magnetometer
+// is configured and read (upstream leaves it unused). BNO08x: always uses the Game
+// Rotation Vector and reports the magnetometer toggle as unsupported (no on-chip
+// magnetometer fusion). Set to false to build the upstream behaviour.
+#ifndef RAW_MAGNETOMETER_STREAM
+#define RAW_MAGNETOMETER_STREAM true
+#endif
 #define LOAD_BIAS true  // Loads the bias values from NVS on start
 #define SAVE_BIAS true  // Periodically saves bias calibration data to NVS
 #define BIAS_DEBUG false  // Printing BIAS Variables to serial (ICM20948 only)

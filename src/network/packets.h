@@ -57,6 +57,9 @@ enum class SendPacketType : uint8_t {
 	// PositionData = 27,
 	Bundle = 100,
 	Inspection = 105,
+	// Not part of the SlimeVR protocol: raw magnetometer samples for server-side
+	// fusion, see RAW_MAGNETOMETER_STREAM in debug.h
+	RawMagnetometer = 210,
 };
 
 enum class ReceivePacketType : uint8_t {
@@ -223,6 +226,14 @@ struct FloatRawImuDataInspectionPacket {
 	BigEndian<float> mY;
 	BigEndian<float> mZ;
 	uint8_t mA{};
+};
+
+// Raw magnetometer counts in the magnetometer's own axes, uncalibrated
+struct RawMagnetometerPacket {
+	uint8_t sensorId{};
+	BigEndian<int16_t> x;
+	BigEndian<int16_t> y;
+	BigEndian<int16_t> z;
 };
 
 struct SetConfigFlagPacket {
